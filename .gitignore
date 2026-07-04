@@ -1,0 +1,38 @@
+# macOS
+.DS_Store
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build/package output
+build/
+dist/
+*.egg-info/
+
+# Test/cache tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environment/secrets
+.env
+.env.*
+
+# SilentGuard local runtime data
+silentguard/data/*.db
+silentguard/data/*.sqlite
+silentguard/data/*.sqlite3
+silentguard/data/settings.json
+silentguard/data/reports/
+
+# Local documents/exports
+*.pdf
