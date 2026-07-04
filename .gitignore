@@ -36,3 +36,11 @@ silentguard/data/reports/
 
 # Local documents/exports
 *.pdf
+
+# Local planning notes and source icon copies
+first-prompt.md
+tolga.md
+/bad.svg
+/iyi.svg
+/normal.svg
+/startup.svg
