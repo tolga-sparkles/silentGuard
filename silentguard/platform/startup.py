@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import Callable
@@ -88,7 +89,7 @@ X-GNOME-Autostart-enabled=true
 
 
 def _windows_cmd() -> str:
-    command = " ".join(f'"{part}"' for part in _launch_command())
+    command = subprocess.list2cmdline(_launch_command())
     cwd = _repo_root()
     return f"""@echo off
 cd /d "{cwd}"

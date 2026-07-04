@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from silentguard.ui.theme import get_icon, get_palette
 from silentguard.presentation import present_event
+from silentguard.ui.components.controls import polish_combo_box
 
 
 class EventCard(QFrame):
@@ -57,11 +58,13 @@ class TimelineWidget(QWidget):
         filters = QHBoxLayout()
         self._severity = QComboBox()
         self._severity.addItems(["Tümü", "Öneriler", "Dikkat Gerektirenler"])
+        polish_combo_box(self._severity, 210)
         self._severity.currentIndexChanged.connect(self._apply)
         filters.addWidget(self._severity)
         filters.addStretch()
         self._range = QComboBox()
         self._range.addItems(["Son 24 Saat", "Son 7 Gün", "Son 30 Gün"])
+        polish_combo_box(self._range, 150)
         filters.addWidget(self._range)
         layout.addLayout(filters)
 

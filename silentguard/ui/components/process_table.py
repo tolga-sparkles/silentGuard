@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from silentguard.ui.theme import get_icon, get_palette
+from silentguard.ui.components.controls import polish_combo_box
 
 
 class _NumericItem(QTableWidgetItem):
@@ -45,6 +46,7 @@ class ProcessTable(QWidget):
         controls.addWidget(self._search, 1)
         self._type = QComboBox()
         self._type.addItem("Tüm Süreçler")
+        polish_combo_box(self._type, 150)
         self._type.setFixedWidth(150)
         controls.addWidget(self._type)
         layout.addLayout(controls)

@@ -30,6 +30,7 @@ from silentguard.analytics import generate_insights
 from silentguard.config import DATA_DIR, load_settings
 from silentguard.service import MeasurementService
 from silentguard.ui.cache import ChartCache
+from silentguard.ui.components.controls import polish_combo_box
 from silentguard.ui.components import (
     GraphWidget,
     MetricCard,
@@ -188,6 +189,7 @@ class PerformancePage(QWidget):
         header.addStretch()
         period = QComboBox()
         period.addItems(["Son 1 Saat", "Son 24 Saat", "Son 7 Gün"])
+        polish_combo_box(period, 150)
         header.addWidget(period)
         layout.addLayout(header)
 
@@ -280,10 +282,17 @@ class HistoryPage(QWidget):
 
 
 class ReportsPage(QWidget):
+    PERIODS = [
+        ("Günlük", 1),
+        ("Haftalık", 7),
+        ("Aylık", 30),
+    ]
+
     def __init__(self, db, theme: str = "light", parent=None):
         super().__init__(parent)
         self._db = db
         self._theme = theme
+        self._period_days = 7
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
@@ -303,13 +312,19 @@ class ReportsPage(QWidget):
         tabs.setObjectName("segmentBar")
         tab_layout = QHBoxLayout(tabs)
         tab_layout.setContentsMargins(4, 4, 4, 4)
-        for index, text in enumerate(("Günlük", "Haftalık", "Aylık")):
+        tab_layout.setSpacing(2)
+        self._period_group = QButtonGroup(tabs)
+        self._period_group.setExclusive(True)
+        for index, (text, _) in enumerate(self.PERIODS):
             button = QPushButton(text)
             button.setObjectName("segmentBtn")
             button.setCheckable(True)
             button.setChecked(index == 1)
+            button.clicked.connect(lambda checked=False, i=index: self._select_period(i))
+            self._period_group.addButton(button, index)
             tab_layout.addWidget(button, 1)
         layout.addWidget(tabs)
+
         self._status = QLabel("")
         self._status.setObjectName("good")
         layout.addWidget(self._status)
@@ -323,38 +338,74 @@ class ReportsPage(QWidget):
         self._items.addStretch()
         scroll.setWidget(container)
         layout.addWidget(scroll, 1)
+
+        self._empty = QLabel("Bu dönem için henüz rapor yok.")
+        self._empty.setObjectName("cardHint")
+        self._empty.setAlignment(Qt.AlignCenter)
+        self._items.insertWidget(0, self._empty)
         self._refresh_list()
+
+    def _select_period(self, index: int) -> None:
+        if 0 <= index < len(self.PERIODS):
+            self._period_days = self.PERIODS[index][1]
+            self._refresh_list()
+
+    def _set_status(self, text: str, state: str = "good") -> None:
+        self._status.setObjectName(state)
+        self._status.setText(text)
+        self._status.style().unpolish(self._status)
+        self._status.style().polish(self._status)
 
     def _generate(self) -> None:
         from silentguard.reports import generate_html_report
         try:
             path = generate_html_report(self._db)
-            self._status.setText(f"Rapor oluşturuldu: {Path(path).name}")
+            self._set_status(f"Rapor oluşturuldu: {Path(path).name}", "good")
             self._refresh_list()
         except Exception as exc:
-            self._status.setObjectName("critical")
-            self._status.setText(f"Hata: {exc}")
+            self._set_status(f"Hata: {exc}", "critical")
 
     def _refresh_list(self) -> None:
-        while self._items.count() > 1:
-            item = self._items.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        for index in reversed(range(self._items.count())):
+            item = self._items.itemAt(index)
+            widget = item.widget() if item else None
+            if widget is not None and widget is not self._empty:
+                self._items.takeAt(index)
+                widget.deleteLater()
         report_dir = DATA_DIR / "reports"
-        reports = sorted(report_dir.glob("*.html"), reverse=True) if report_dir.exists() else []
+        reports = self._reports_for_period(report_dir)
+        self._empty.setVisible(not reports)
         for index, report in enumerate(reports[:20]):
             card = ReportCard(str(report), self._theme)
             card.download_clicked.connect(self._open_report)
             self._items.insertWidget(index, card)
 
-    @staticmethod
-    def _open_report(path: str) -> None:
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", path])
-        elif sys.platform == "win32":
-            subprocess.Popen(["cmd", "/c", "start", path])
-        else:
-            subprocess.Popen(["xdg-open", path])
+    def _reports_for_period(self, report_dir: Path) -> List[Path]:
+        if not report_dir.exists():
+            return []
+        cutoff = time.time() - (self._period_days * 86400)
+        reports = []
+        for report in report_dir.glob("*.html"):
+            try:
+                mtime = report.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= cutoff:
+                reports.append((mtime, report))
+        return [report for _, report in sorted(reports, key=lambda item: item[0], reverse=True)]
+
+    def _open_report(self, path: str) -> None:
+        report_path = str(Path(path).resolve())
+        try:
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", report_path])
+            elif sys.platform == "win32":
+                subprocess.Popen(["cmd", "/c", "start", "", report_path])
+            else:
+                subprocess.Popen(["xdg-open", report_path])
+            self._set_status(f"Rapor açılıyor: {Path(report_path).name}", "good")
+        except OSError as exc:
+            self._set_status(f"Rapor açılamadı: {exc}", "critical")
 
 
 class DiagnosticWindow(QWidget):

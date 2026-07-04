@@ -20,6 +20,7 @@ from silentguard.ui.theme import (
     PAGE_PADDING, PAGE_GAP, CARD_GAP, SM, MD, LG, get_stylesheet,
 )
 from silentguard.ui.components import Sidebar
+from silentguard.ui.components.controls import polish_combo_box
 
 
 SETTINGS_PAGES = [
@@ -115,6 +116,7 @@ class _NotificationsPage(QWidget):
         self._level_combo = QComboBox()
         for value, label in NOTIF_LEVELS:
             self._level_combo.addItem(label, value)
+        polish_combo_box(self._level_combo, 220)
         current = settings.get("notification_level", "warning")
         for i, (value, _) in enumerate(NOTIF_LEVELS):
             if value == current:
@@ -157,6 +159,7 @@ class _ThemePage(QWidget):
         self._theme_combo = QComboBox()
         self._theme_combo.addItem("Açık", "light")
         self._theme_combo.addItem("Koyu", "dark")
+        polish_combo_box(self._theme_combo, 150)
         current = settings.get("theme", "light")
         self._theme_combo.setCurrentIndex(0 if current == "light" else 1)
         row.add_widget(self._theme_combo)

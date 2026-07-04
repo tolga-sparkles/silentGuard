@@ -3,6 +3,7 @@
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from silentguard.ui.components import InfoCard, StatusCard
 from silentguard.ui.theme import get_icon
+from silentguard.ui.theme.colors import get_palette
 
 
 RECOMMENDATION_ICONS = {
@@ -98,8 +100,10 @@ class HomePage(QWidget):
         nav_layout = QHBoxLayout(nav)
         nav_layout.setContentsMargins(34, 5, 34, 5)
         nav_layout.setSpacing(10)
-        group = QButtonGroup(nav)
-        group.setExclusive(True)
+        self._nav_group = QButtonGroup(nav)
+        self._nav_group.setExclusive(True)
+        self._nav_buttons: List[QToolButton] = []
+        self._nav_icon_size = 20
         items = [
             ("home", "Ana Sayfa", None),
             ("activity", "Olaylar", self.history_requested.emit),
@@ -110,18 +114,51 @@ class HomePage(QWidget):
             button = QToolButton()
             button.setObjectName("navBottom")
             button.setText(text)
-            button.setIcon(get_icon(icon_name, 20, theme=theme))
-            button.setIconSize(QSize(20, 20))
+            button.setIcon(self._nav_icon(icon_name))
+            button.setIconSize(QSize(self._nav_icon_size, self._nav_icon_size))
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             button.setCheckable(True)
             button.setChecked(index == 0)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setFixedHeight(55)
             if callback:
-                button.clicked.connect(callback)
-            group.addButton(button, index)
+                button.clicked.connect(lambda checked=False, cb=callback: self._open_external_nav(cb))
+            self._nav_group.addButton(button, index)
+            self._nav_buttons.append(button)
             nav_layout.addWidget(button, 1)
         outer.addWidget(nav)
+
+    def _open_external_nav(self, callback) -> None:
+        callback()
+        self._reset_bottom_nav()
+
+    def _reset_bottom_nav(self) -> None:
+        if self._nav_buttons:
+            self._nav_buttons[0].setChecked(True)
+
+    def _nav_icon(self, icon_name: str) -> QIcon:
+        palette = get_palette(self._theme)
+        normal_pix = get_icon(
+            icon_name,
+            self._nav_icon_size,
+            color=palette.TEXT_TERTIARY,
+            theme=self._theme,
+        ).pixmap(self._nav_icon_size, self._nav_icon_size)
+        accent_pix = get_icon(
+            icon_name,
+            self._nav_icon_size,
+            color=palette.ACCENT,
+            theme=self._theme,
+        ).pixmap(self._nav_icon_size, self._nav_icon_size)
+
+        icon = QIcon()
+        icon.addPixmap(normal_pix, QIcon.Normal, QIcon.Off)
+        icon.addPixmap(accent_pix, QIcon.Active, QIcon.Off)
+        icon.addPixmap(accent_pix, QIcon.Normal, QIcon.On)
+        icon.addPixmap(accent_pix, QIcon.Active, QIcon.On)
+        icon.addPixmap(accent_pix, QIcon.Selected, QIcon.Off)
+        icon.addPixmap(accent_pix, QIcon.Selected, QIcon.On)
+        return icon
 
     def update_status(
         self,

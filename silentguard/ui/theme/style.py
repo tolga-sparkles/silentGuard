@@ -109,10 +109,21 @@ def generate_qss(theme: str = "light") -> str:
     QPushButton#iconBtn {{
         background: transparent; border: none; padding: 6px;
     }}
+    QPushButton#reportOpenBtn {{
+        background: {p.ACCENT};
+        color: #ffffff;
+        border: none;
+        border-radius: 6px;
+        padding: 7px 12px;
+        font-weight: 700;
+    }}
+    QPushButton#reportOpenBtn:hover {{ background: {p.ACCENT_HOVER}; }}
+    QPushButton#reportOpenBtn:pressed {{ background: {p.ACCENT}; }}
     QPushButton#navBottom, QToolButton#navBottom {{
         background: transparent; border: none; border-radius: 0;
         color: {p.TEXT_TERTIARY}; padding: 7px 12px; font-weight: 500;
     }}
+    QPushButton#navBottom:hover, QToolButton#navBottom:hover {{ color: {p.ACCENT}; }}
     QPushButton#navBottom:checked, QToolButton#navBottom:checked {{ color: {p.ACCENT}; font-weight: 700; }}
 
     QFrame#sidebar {{
@@ -143,14 +154,37 @@ def generate_qss(theme: str = "light") -> str:
     QLineEdit, QComboBox, QSpinBox {{
         background: {p.BG_CARD}; color: {p.TEXT_PRIMARY};
         border: 1px solid {p.BORDER}; border-radius: 6px;
-        padding: 8px 10px; min-height: 18px;
+        padding: 8px 28px 8px 10px; min-height: 18px;
     }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {p.ACCENT}; }}
-    QComboBox::drop-down {{ border: none; width: 24px; }}
+    QComboBox::drop-down {{ border: none; width: 28px; }}
+    QComboBox::down-arrow {{
+        image: none;
+        width: 0; height: 0;
+        border-left: 4px solid transparent;
+        border-right: 4px solid transparent;
+        border-top: 5px solid {p.TEXT_TERTIARY};
+        margin-right: 10px;
+    }}
     QComboBox QAbstractItemView {{
         background: {p.BG_CARD}; color: {p.TEXT_PRIMARY};
-        border: 1px solid {p.BORDER}; selection-background-color: {p.BG_ELEVATED};
+        border: 1px solid {p.BORDER}; border-radius: 6px;
+        padding: 4px;
+        outline: none;
+        selection-background-color: {p.BG_ELEVATED};
         selection-color: {p.TEXT_PRIMARY};
+    }}
+    QComboBox QAbstractItemView::item {{
+        min-height: 30px;
+        padding: 6px 12px;
+        border-radius: 5px;
+    }}
+    QComboBox QAbstractItemView::item:hover {{
+        background: {p.BG_CARD_HOVER};
+    }}
+    QComboBox QAbstractItemView::item:selected {{
+        background: {p.BG_ELEVATED};
+        color: {p.TEXT_PRIMARY};
     }}
 
     QTableWidget {{

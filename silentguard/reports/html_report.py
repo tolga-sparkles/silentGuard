@@ -10,6 +10,7 @@ Produces a self-contained HTML report with:
   - Simple inline bar charts
 """
 import logging
+from html import escape
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, Any, Optional, List
@@ -27,7 +28,7 @@ def _bar(label: str, value: float, max_val: float = 100.0,
     pct = min(100, (value / max_val) * 100) if max_val > 0 else 0
     return (
         f'<div class="bar-row">'
-        f'<span class="bar-label">{label}</span>'
+        f'<span class="bar-label">{escape(label)}</span>'
         f'<div class="bar-track"><div class="bar-fill" style="width:{pct}%;background:{color}"></div></div>'
         f'<span class="bar-value">{value:.1f}</span>'
         f'</div>'
@@ -87,14 +88,17 @@ def generate_html_report(db: Optional[Database] = None,
             "detail": f"{a.get('old_state', '')} → {a.get('new_state', '')}",
             "severity": a["severity"],
         })
-        alert_html += f"<tr><td>{ts}</td><td>{sev}</td><td>{event['title']}</td></tr>"
+        alert_html += (
+            f"<tr><td>{ts}</td><td>{escape(sev)}</td>"
+            f"<td>{escape(event['title'])}</td></tr>"
+        )
     if not alert_html:
         alert_html = "<tr><td colspan=3>Bugün için bildirim bulunmuyor</td></tr>"
 
     # Build top process HTML
     proc_html = ""
     for name, count in top_procs:
-        proc_html += f"<tr><td>{name}</td><td>{count}</td></tr>"
+        proc_html += f"<tr><td>{escape(name)}</td><td>{count}</td></tr>"
     if not proc_html:
         proc_html = "<tr><td colspan=2>Ölçümler toplandıkça burada görünecek</td></tr>"
 
@@ -166,7 +170,7 @@ def generate_html_report(db: Optional[Database] = None,
 
     report_dir = DATA_DIR / "reports"
     report_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"report_{day.strftime('%Y%m%d')}.html"
+    filename = f"report_{day.strftime('%Y%m%d_%H%M%S')}.html"
     filepath = report_dir / filename
     filepath.write_text(html, encoding="utf-8")
     logger.info("Report generated: %s", filepath)
