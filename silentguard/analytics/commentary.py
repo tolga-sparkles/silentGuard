@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from silentguard.database import Database
 from silentguard.config import load_settings
 from silentguard.analytics.baseline import Baseline
+from silentguard.presentation import insight_message
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +25,9 @@ def comment_cpu(record: Dict[str, Any], settings: Dict[str, Any],
     top_cpu = record.get("top_process_cpu", 0.0)
 
     if cpu > settings.get("cpu_critical_threshold", 90.0):
-        return (
-            f"İşlemci %{cpu:.0f} ile çok yüksek. "
-            f"En büyük yük {top_name} (%{top_cpu:.0f})."
-        )
+        return insight_message("cpu", "critical", cpu, record)
     if cpu > settings.get("cpu_warning_threshold", 70.0):
-        return f"İşlemci %{cpu:.0f} ile yüksek. Muhtemel neden: {top_name}."
+        return insight_message("cpu", "warning", cpu, record)
 
     # Baseline comparison
     if baseline and not baseline.is_learning():
@@ -37,14 +35,14 @@ def comment_cpu(record: Dict[str, Any], settings: Dict[str, Any],
         warn = settings.get("baseline_deviation_warn_percent", 40.0)
         if dev > warn:
             return (
-                f"İşlemci kullanımı son haftalık ortalamanın %{dev:.0f} üzerinde. "
-                f"Muhtemel neden: {top_name}."
+                f"İşlemci kullanımı alışılmış seviyeden daha yoğun (%{dev:.0f} fark). "
+                f"En fazla kaynak kullanan uygulama: {top_name}."
             )
         if dev < -warn:
-            return "İşlemci kullanımı normalden daha düşük; bilgisayar rahat."
+            return "İşlemci kullanımı alışılmış seviyeden daha sakin."
 
     if cpu < 10.0:
-        return f"İşlemci %{cpu:.0f} ile oldukça düşük; bilgisayar rahat."
+        return f"İşlemci kullanımı sakin (%{cpu:.0f})."
     return None
 
 
@@ -54,16 +52,16 @@ def comment_ram(record: Dict[str, Any], settings: Dict[str, Any],
     if ram is None:
         return None
     if ram > settings.get("ram_critical_threshold", 90.0):
-        return f"Bellek %{ram:.0f} ile kritik. Uygulamaları kapatmanız önerilir."
+        return insight_message("ram", "critical", ram, record)
     if ram > settings.get("ram_warning_threshold", 75.0):
-        return f"Bellek kullanımı %{ram:.0f} ile yüksek."
+        return insight_message("ram", "warning", ram, record)
 
     if baseline and not baseline.is_learning():
         dev = baseline.deviation_percent("ram", ram)
         warn = settings.get("baseline_deviation_warn_percent", 40.0)
         if dev > warn:
-            return f"Bellek kullanımı son haftalık ortalamanın %{dev:.0f} üzerinde."
-        return f"Bellek kullanımı normal seviyede."
+            return f"Bellek kullanımı alışılmış seviyeden daha yoğun (%{dev:.0f} fark)."
+        return "Bellek kullanımı dengeli seviyede."
     return None
 
 
@@ -74,9 +72,9 @@ def comment_battery(record: Dict[str, Any], settings: Dict[str, Any],
         return None
     plugged = record.get("battery_power_plugged")
     if bat < settings.get("battery_critical_percent", 20.0) and not plugged:
-        return f"Pil %{bat:.0f} — kritik seviye. Şarja bağlayın."
+        return insight_message("battery", "critical", bat, record)
     if bat < settings.get("battery_warning_percent", 30.0) and not plugged:
-        return f"Pil %{bat:.0f} seviyesinde, şarja bağlamanız önerilir."
+        return insight_message("battery", "warning", bat, record)
     return None
 
 
@@ -86,9 +84,9 @@ def comment_disk(record: Dict[str, Any], settings: Dict[str, Any],
     if disk_free is None:
         return None
     if disk_free < settings.get("disk_critical_free_percent", 10.0):
-        return f"Disk alanı kritik: yalnızca %{disk_free:.0f} boş."
+        return insight_message("disk", "critical", disk_free, record)
     if disk_free < settings.get("disk_warning_free_percent", 20.0):
-        return f"Disk boş alanı %{disk_free:.0f} — yakında dolabilir."
+        return insight_message("disk", "warning", disk_free, record)
     return None
 
 
@@ -130,7 +128,7 @@ def daily_summary(db: Database, day: Optional[datetime] = None) -> str:
         cached = computer.compute_and_store(day)
 
     if cached is None:
-        return f"{day.strftime('%d %B')} için henüz veri yok."
+        return f"{day.strftime('%d %B')} günlük özeti için veriler toplanıyor."
 
     import json
 
@@ -150,7 +148,7 @@ def daily_summary(db: Database, day: Optional[datetime] = None) -> str:
     sentences: List[str] = []
 
     if avg_cpu < 15:
-        sentences.append("Bugün bilgisayarınız rahat çalıştı, yüksek bir yük gözlenmedi.")
+        sentences.append("Bugün bilgisayarınız rahat ve dengeli çalıştı.")
     elif avg_cpu < 40:
         sentences.append("Bugün bilgisayarınız orta yoğunlukta çalıştı.")
     elif avg_cpu < 70:
@@ -162,11 +160,11 @@ def daily_summary(db: Database, day: Optional[datetime] = None) -> str:
         )
 
     if avg_ram > 80:
-        sentences.append("Bellek kullanımı yüksek seyretti; daha fazla uygulama açmak sorun yaratabilir.")
+        sentences.append("Kullanılabilir bellek gün içinde sınırlı kaldı.")
     elif avg_ram > 60:
-        sentences.append("Bellek kullanımı normalin biraz üzerindeydi.")
+        sentences.append("Bellek kullanımı gün içinde yoğun seyretti.")
     else:
-        sentences.append("Bellek kullanımı gün boyu normal seviyede kaldı.")
+        sentences.append("Bellek kullanımı gün boyu dengeli seviyede kaldı.")
 
     if top_names:
         if len(top_names) == 1:
@@ -182,17 +180,17 @@ def daily_summary(db: Database, day: Optional[datetime] = None) -> str:
     if bat_start is not None and bat_end is not None:
         bat_drop = bat_start - bat_end
         if bat_drop > 30:
-            sentences.append(f"Pil gün boyunca %{bat_start:.0f}'ten %{bat_end:.0f}'ye düştü.")
+            sentences.append(f"Pil %{bat_start:.0f} seviyesinden %{bat_end:.0f} seviyesine değişti.")
         elif bat_drop > 10:
-            sentences.append(f"Pil %{bat_start:.0f} seviyesinden %{bat_end:.0f}'ye indi.")
+            sentences.append(f"Pil %{bat_start:.0f} seviyesinden %{bat_end:.0f} seviyesine değişti.")
         else:
             sentences.append("Pil seviyesi gün boyu neredeyse sabit kaldı.")
 
     crit = cached.get("critical_count", 0)
     warn = cached.get("warning_count", 0)
     if crit > 0:
-        sentences.append(f"Bugün toplam {crit} kritik uyarı kaydedildi.")
+        sentences.append(f"Bugün {crit} dikkat bildirimi kaydedildi.")
     elif warn > 0:
-        sentences.append(f"Bugün toplam {warn} uyarı oluştu.")
+        sentences.append(f"Bugün {warn} öneri bildirimi oluşturuldu.")
 
     return " ".join(sentences)

@@ -3,8 +3,7 @@
 Created on demand by TrayController. Destroyed on close.
 Contains HomePage with full dashboard layout.
 """
-from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict
 
 from PySide6.QtWidgets import QWidget, QApplication, QVBoxLayout
 from PySide6.QtCore import Slot, Signal, QTimer
@@ -12,8 +11,10 @@ from PySide6.QtCore import Slot, Signal, QTimer
 from silentguard.service import MeasurementService
 from silentguard.analytics import generate_insights, daily_summary, HealthScore
 from silentguard.config import load_settings
+from silentguard.ui.native_window import apply_native_title_bar_theme
 from silentguard.ui.theme import get_stylesheet
 from silentguard.ui.pages import HomePage
+from silentguard.presentation import recommendation_copy
 
 
 class MainWindow(QWidget):
@@ -24,8 +25,8 @@ class MainWindow(QWidget):
     def __init__(self, service: MeasurementService, dev_mode: bool = False):
         super().__init__()
         self.setWindowTitle("SilentGuard")
-        self.setMinimumSize(480, 640)
-        self.resize(520, 800)
+        self.setMinimumSize(680, 500)
+        self.resize(760, 540)
         self._service = service
         self._dev_mode = dev_mode
         self._settings = load_settings()
@@ -33,8 +34,6 @@ class MainWindow(QWidget):
         self._latest_record: Optional[dict] = None
         self._latest_insights: List[str] = []
         self._current_health: dict = {}
-        self._cached_last_event_ts: Optional[float] = None
-        self._cached_last_event_title: str = "Henüz kayıtlı olay yok, her şey yolunda."
 
         self.setObjectName("root")
         self._baseline = service.get_baseline()
@@ -42,6 +41,9 @@ class MainWindow(QWidget):
 
         self._home = HomePage(theme=self._theme)
         self._home.diagnostic_requested.connect(self._open_diagnostic)
+        self._home.history_requested.connect(lambda: self._open_diagnostic(3))
+        self._home.reports_requested.connect(lambda: self._open_diagnostic(4))
+        self._home.settings_requested.connect(self._open_settings)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -64,16 +66,11 @@ class MainWindow(QWidget):
         self._health_timer.timeout.connect(self._refresh_health)
         self._health_timer.start(30000)
 
-        self._event_timer = QTimer(self)
-        self._event_timer.timeout.connect(self._refresh_last_event)
-        self._event_timer.start(60000)
-
         self._summary_timer = QTimer(self)
         self._summary_timer.timeout.connect(self._refresh_daily_summary)
         self._summary_timer.start(300000)  # every 5 min
 
         self._refresh_health()
-        self._refresh_last_event()
         self._refresh_daily_summary()
 
         QApplication.instance().setStyleSheet(get_stylesheet(self._theme))
@@ -106,16 +103,16 @@ class MainWindow(QWidget):
         problems = []
         suggestions = []
         for r in reasons:
-            if r == "Tum sistemler normal aralikta.":
+            if r == "Tüm kaynaklar dengeli aralıkta.":
                 suggestions.append(r)
-            elif "kritik" in r.lower() or "sorun" in r.lower():
+            elif "dikkat" in r.lower():
                 problems.append(r)
             else:
                 suggestions.append(r)
         for ins in self._latest_insights:
-            if "kritik" in ins.lower() or "yuksek" in ins.lower():
+            if "dikkat" in ins.lower() or "çok yoğun" in ins.lower():
                 problems.append(ins)
-            elif "oner" in ins.lower() or "kapat" in ins.lower():
+            elif "yoğun" in ins.lower() or "gözden geçir" in ins.lower():
                 suggestions.append(ins)
 
         self._home.update_status(score, label, problems, suggestions)
@@ -124,7 +121,7 @@ class MainWindow(QWidget):
         plugged = self._latest_record.get("battery_power_plugged", False)
         self._home.update_battery(bat, plugged if bat is not None else False)
         self._home.update_last_event(
-            self._cached_last_event_ts, self._cached_last_event_title
+            None, self._latest_record.get("top_process_name", "")
         )
 
         recs = self._build_recommendations()
@@ -157,40 +154,18 @@ class MainWindow(QWidget):
         bat_warn = s.get("battery_warning_percent", 30.0)
 
         if cpu > cpu_warn:
-            top = self._latest_record.get("top_process_name", "bir uygulama")
-            recs.append({
-                "icon": "cpu",
-                "title": f"İşlemci %{cpu:.0f} ile yüksek",
-                "description": f"En çok yük {top} tarafından oluşturuluyor.",
-                "action": "Ayrıntılar",
-            })
+            recs.append(recommendation_copy("cpu", cpu, self._latest_record))
         if ram > ram_warn:
-            recs.append({
-                "icon": "ram",
-                "title": f"Bellek %{ram:.0f} ile yüksek",
-                "description": "Kullanılmayan uygulamaları kapatmanız önerilir.",
-                "action": "",
-            })
+            recs.append(recommendation_copy("ram", ram, self._latest_record))
         if disk < disk_warn:
-            recs.append({
-                "icon": "disk",
-                "title": "Disk alanı azalıyor",
-                "description": f"Yalnızca %{disk:.0f} boş alan kaldı.",
-                "action": "",
-            })
+            recs.append(recommendation_copy("disk", disk, self._latest_record))
         if bat is not None and bat < bat_warn and not plugged:
-            recs.append({
-                "icon": "battery",
-                "title": f"Pil %{bat:.0f} seviyesinde",
-                "description": "Şarja bağlamanız önerilir.",
-                "action": "",
-            })
+            recs.append(recommendation_copy("battery", bat, self._latest_record))
         return recs
 
     @Slot(str, int)
     def _on_alert(self, message: str, severity: int) -> None:
         self._refresh_health()
-        self._refresh_last_event()
 
     @Slot()
     def _refresh_health(self) -> None:
@@ -203,41 +178,56 @@ class MainWindow(QWidget):
         self._update_home()
 
     @Slot()
-    def _refresh_last_event(self) -> None:
-        events = self._service.get_database().get_events(limit=1)
-        if events:
-            self._cached_last_event_ts = events[0]["timestamp"]
-            self._cached_last_event_title = events[0]["title"]
-        self._update_home()
-
-    @Slot()
     def _refresh_daily_summary(self) -> None:
         db = self._service.get_database()
         text = daily_summary(db)
         self._home.update_daily_summary(text)
 
-    def _open_diagnostic(self) -> None:
+    def _open_diagnostic(self, page: int = 0) -> None:
         from silentguard.ui.pages import DiagnosticWindow
-        self._diag = DiagnosticWindow(self._service, self._theme)
+        if getattr(self, "_diag", None) is not None and self._diag.isVisible():
+            self._diag.show_page(page)
+            self._diag.raise_()
+            self._diag.activateWindow()
+            return
+        self._diag = DiagnosticWindow(self._service, self._theme, initial_page=page)
         self._diag.show()
+
+    def _open_settings(self) -> None:
+        from silentguard.ui.pages import SettingsWindow
+        if getattr(self, "_settings_window", None) is None:
+            self._settings_window = SettingsWindow()
+            self._settings_window.theme_changed.connect(self._on_theme_changed)
+        self._settings_window.show()
+        self._settings_window.raise_()
+        self._settings_window.activateWindow()
+
+    def _on_theme_changed(self, theme: str) -> None:
+        self._theme = theme
+        app = QApplication.instance()
+        if app:
+            app.setStyleSheet(get_stylesheet(theme))
+        apply_native_title_bar_theme(self, theme)
 
     def _open_test_panel(self) -> None:
         from silentguard.ui.test_panel import TestPanel
-        self._test = TestPanel(self._service)
+        self._test = TestPanel(self._service, self._theme)
         self._test.setWindowTitle("SilentGuard — Test")
-        self._test.resize(520, 420)
+        self._test.resize(820, 640)
         self._test.show()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        apply_native_title_bar_theme(self, self._theme)
 
     def closeEvent(self, event) -> None:
         self._service.metric_ready.disconnect(self._on_metric)
         self._service.alert_ready.disconnect(self._on_alert)
         self._health_timer.stop()
-        self._event_timer.stop()
         self._summary_timer.stop()
         self.window_closed.emit()
         event.accept()
 
     def cleanup(self) -> None:
         self._health_timer.stop()
-        self._event_timer.stop()
         self._summary_timer.stop()

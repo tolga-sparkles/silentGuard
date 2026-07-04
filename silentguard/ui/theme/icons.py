@@ -22,6 +22,24 @@ _SVG_FILES = {
     "good": "good.svg",
     "normal": "normal.svg",
     "bad": "bad.svg",
+    "battery": "battery.svg",
+    "clock": "clock.svg",
+    "chart": "chart.svg",
+    "home": "home.svg",
+    "cpu": "cpu.svg",
+    "list": "list.svg",
+    "timeline": "timeline.svg",
+    "report": "report.svg",
+    "gear": "gear.svg",
+    "activity": "activity.svg",
+    "memory": "memory.svg",
+    "harddrive": "harddrive.svg",
+    "network": "network.svg",
+    "battery_warning": "battery_warning.svg",
+    "chart_alert": "chart_alert.svg",
+    "check": "check.svg",
+    "info": "info.svg",
+    "sparkles": "sparkles.svg",
 }
 
 _SHIELD_SVG_BY_STATE = {
@@ -472,7 +490,7 @@ def get_icon(name: str, size: int = 32, color: str = None,
                         "critical": pal.CRIT, "idle": pal.NEUTRAL}
         color = state_colors.get(state, pal.NEUTRAL)
 
-    cache_key = (name, size, color, state)
+    cache_key = (name, size, color, state, theme)
     if cache_key in _cache:
         return _cache[cache_key]
 

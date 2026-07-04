@@ -1,3 +1,3 @@
-from .manager import NotificationManager
+from .manager import NotificationManager, set_qt_tray_icon
 
-__all__ = ["NotificationManager"]
+__all__ = ["NotificationManager", "set_qt_tray_icon"]

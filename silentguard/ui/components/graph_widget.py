@@ -24,6 +24,7 @@ class GraphWidget(QWidget):
         self._pal = get_palette("light")
         self._color = color if color else self._pal.GRAPH_CPU
         self._y_max = y_max
+        self.setMinimumHeight(280)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -40,7 +41,9 @@ class GraphWidget(QWidget):
         self._plot.showGrid(x=False, y=True, alpha=0.12)
         if y_max:
             self._plot.setYRange(0, y_max, padding=0.08)
-        self._plot.getAxis("bottom").setStyle(showValues=False)
+        self._plot.getAxis("bottom").setStyle(showValues=True)
+        self._plot.getAxis("left").setTextPen(self._pal.TEXT_TERTIARY)
+        self._plot.getAxis("bottom").setTextPen(self._pal.TEXT_TERTIARY)
         self._plot.setBackground(None)
         layout.addWidget(self._plot)
 

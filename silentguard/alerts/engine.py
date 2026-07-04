@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Callable, Any
 
 from silentguard.config import load_settings
+from silentguard.presentation import alert_message
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ class MetricMonitor:
             metric=self.name,
             old_state=self.state,
             new_state=self.state,
-            message=f"(Hatırlatma) {msg}",
+            message=f"Güncel durum: {msg}",
             severity=SEVERITY[self.state],
             timestamp=now,
         )
@@ -178,41 +179,19 @@ class MetricMonitor:
 # ---- Message generators (Turkish, human-readable) ----
 
 def _cpu_message(state: str, value: float, ctx: Dict[str, Any]) -> str:
-    top = ctx.get("top_process_name", "bilinmeyen")
-    top_cpu = ctx.get("top_process_cpu", 0.0)
-    if state == CRITICAL:
-        return (
-            f"İşlemci %{value:.0f} ile kritik seviyede. "
-            f"En büyük yük: {top} (%{top_cpu:.0f})."
-        )
-    if state == WARNING:
-        return f"İşlemci kullanımı %{value:.0f} ile yüksek. Muhtemel neden: {top}."
-    return "İşlemci kullanımı normale döndü."
+    return alert_message("cpu", state, value, ctx)
 
 
 def _ram_message(state: str, value: float, ctx: Dict[str, Any]) -> str:
-    if state == CRITICAL:
-        return f"Bellek %{value:.0f} ile kritik. Uygulamaları kapatmanız önerilir."
-    if state == WARNING:
-        return f"Bellek kullanımı %{value:.0f} ile yüksek."
-    return "Bellek kullanımı normale döndü."
+    return alert_message("ram", state, value, ctx)
 
 
 def _disk_message(state: str, value: float, ctx: Dict[str, Any]) -> str:
-    if state == CRITICAL:
-        return f"Disk alanı kritik: yalnızca %{value:.0f} boş. Dosya temizliği gerekli."
-    if state == WARNING:
-        return f"Disk boş alanı %{value:.0f} seviyesinde, yakında dolabilir."
-    return "Disk alanı normale döndü."
+    return alert_message("disk", state, value, ctx)
 
 
 def _battery_message(state: str, value: float, ctx: Dict[str, Any]) -> str:
-    plugged = ctx.get("battery_power_plugged", False)
-    if state == CRITICAL:
-        return f"Pil %{value:.0f} — kritik seviye. Şarja bağlayın."
-    if state == WARNING:
-        return f"Pil %{value:.0f} seviyesinde."
-    return "Pil seviyesi güvenli aralıkta."
+    return alert_message("battery", state, value, ctx)
 
 
 class AlertEngine:

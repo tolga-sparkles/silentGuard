@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction
 from silentguard.service import MeasurementService
 from silentguard.ui.theme import tray_icon, get_stylesheet
 from silentguard.config import load_settings
+from silentguard.notifications import set_qt_tray_icon
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class TrayController(QObject):
         self._tray.setIcon(tray_icon(64))
         self._tray.setToolTip("SilentGuard")
         self._tray.setVisible(True)
+        set_qt_tray_icon(self._tray)
 
         menu = QMenu()
         show_action = QAction("Durumu Göster", menu)
@@ -72,9 +74,11 @@ class TrayController(QObject):
 
     @Slot(str)
     def _on_theme_changed(self, theme: str) -> None:
+        self._settings["theme"] = theme
         app = QApplication.instance()
         if app:
             app.setStyleSheet(get_stylesheet(theme))
+        self._tray.setIcon(tray_icon(64, theme))
 
     @Slot()
     def _on_window_closed(self) -> None:
@@ -90,7 +94,7 @@ class TrayController(QObject):
 
     @Slot(str, int)
     def _on_alert(self, message: str, severity: int) -> None:
-        self._tray.showMessage("SilentGuard", message)
+        pass
 
     @Slot()
     def _quit(self) -> None:

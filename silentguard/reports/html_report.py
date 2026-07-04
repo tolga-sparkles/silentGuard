@@ -16,6 +16,7 @@ from typing import Dict, Any, Optional, List
 
 from silentguard.database import Database
 from silentguard.config import DATA_DIR
+from silentguard.presentation import present_event
 
 logger = logging.getLogger(__name__)
 
@@ -74,22 +75,28 @@ def generate_html_report(db: Optional[Database] = None,
         hourly_cpu.append(sum(h_vals) / len(h_vals) if h_vals else 0)
 
     # Build alert HTML
-    _SEVERITY_LABELS = ["Bilgi", "Uyarı", "Kritik", "Kritik"]
+    _SEVERITY_LABELS = ["Bilgi", "Öneri", "Dikkat", "Dikkat"]
     alert_html = ""
     for a in alerts[:20]:
         ts = datetime.fromtimestamp(a["timestamp"]).strftime("%H:%M:%S")
         sev_idx = min(a["severity"], len(_SEVERITY_LABELS) - 1)
         sev = _SEVERITY_LABELS[sev_idx]
-        alert_html += f"<tr><td>{ts}</td><td>{sev}</td><td>{a['message']}</td></tr>"
+        event = present_event({
+            "event_type": "alert",
+            "title": f"[{a.get('metric', 'system')}] {a['message']}",
+            "detail": f"{a.get('old_state', '')} → {a.get('new_state', '')}",
+            "severity": a["severity"],
+        })
+        alert_html += f"<tr><td>{ts}</td><td>{sev}</td><td>{event['title']}</td></tr>"
     if not alert_html:
-        alert_html = "<tr><td colspan=3>Uyarı yok</td></tr>"
+        alert_html = "<tr><td colspan=3>Bugün için bildirim bulunmuyor</td></tr>"
 
     # Build top process HTML
     proc_html = ""
     for name, count in top_procs:
         proc_html += f"<tr><td>{name}</td><td>{count}</td></tr>"
     if not proc_html:
-        proc_html = "<tr><td colspan=2>Veri yok</td></tr>"
+        proc_html = "<tr><td colspan=2>Ölçümler toplandıkça burada görünecek</td></tr>"
 
     # Hourly CPU bars
     cpu_bars = "".join(
@@ -147,7 +154,7 @@ def generate_html_report(db: Optional[Database] = None,
 <table><tr><th>Uygulama</th><th>Ölçüm Sayısı</th></tr>
 {proc_html}</table>
 
-<h2>Uyarılar</h2>
+<h2>Bildirimler</h2>
 <table><tr><th>Saat</th><th>Seviye</th><th>Mesaj</th></tr>
 {alert_html}</table>
 

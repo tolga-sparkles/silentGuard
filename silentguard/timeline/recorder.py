@@ -7,8 +7,8 @@ Examples:
   14:28  CPU %18
   14:30  Chrome başlatıldı
   14:31  Bellek kullanımı %91
-  14:33  "Kritik bellek kullanımı" uyarısı
-  14:35  Sistem normale döndü
+  14:33  Bellek kullanımı dikkat gerektiriyor
+  14:35  Bellek kullanımı dengelendi
 """
 import logging
 from datetime import datetime
@@ -53,8 +53,8 @@ class TimelineRecorder:
             if self._last_top_process is not None:
                 self._db.add_event(
                     event_type=EVENT_PROCESS,
-                    title=f"{new_process} öne çıktı",
-                    detail=f"Önceki: {self._last_top_process}",
+                    title=f"{new_process} en fazla kaynak kullanan uygulama oldu",
+                    detail=f"Önceki uygulama: {self._last_top_process}",
                     severity=0,
                 )
             self._last_top_process = new_process

@@ -29,8 +29,8 @@ class Sidebar(QFrame):
         self._theme = theme
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(LG, LG, LG, LG)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10, 18, 10, 18)
+        layout.setSpacing(7)
 
         self._btn_group = QButtonGroup(self)
         self._btn_group.setExclusive(True)
@@ -44,6 +44,7 @@ class Sidebar(QFrame):
             icon = get_icon(icon_name, SIDEBAR_ICON_SIZE, theme=theme)
             btn.setIcon(icon)
             btn.setIconSize(QSize(SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE))
+            btn.setFixedHeight(43)
             btn.clicked.connect(lambda checked, idx=i: self._on_clicked(idx))
             self._btn_group.addButton(btn, i)
             self._buttons.append(btn)
@@ -57,3 +58,4 @@ class Sidebar(QFrame):
     def set_current(self, index: int) -> None:
         if 0 <= index < len(self._buttons):
             self._buttons[index].setChecked(True)
+            self.page_changed.emit(index)

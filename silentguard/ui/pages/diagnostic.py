@@ -1,141 +1,266 @@
-"""Tanılama — diagnostic window with sidebar navigation.
+"""Reference-aligned diagnostic window and its five functional pages."""
 
-Pages:
-  - Genel: metric status cards + insights
-  - Performans: large graphs (CPU, RAM, Disk, Ağ, Pil)
-  - Süreçler: process table with search
-  - Geçmiş: timeline card list
-  - Raporlar: report generation + list
-
-Graphs only render when the Performans tab is visible.
-"""
-from typing import Optional, List
+import subprocess
+import sys
+import time
 from pathlib import Path
+from typing import List, Optional
 
+import psutil
+from PySide6.QtCore import Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QStackedWidget, QFrame,
+    QApplication,
+    QButtonGroup,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, Slot, QTimer, Signal
 
+from silentguard.analytics import generate_insights
+from silentguard.config import DATA_DIR, load_settings
 from silentguard.service import MeasurementService
-from silentguard.analytics import generate_insights, HealthScore
-from silentguard.config import load_settings
-from silentguard.ui.theme import (
-    get_stylesheet, get_palette, PAGE_PADDING, PAGE_GAP, CARD_GAP,
-)
-from silentguard.ui.components import (
-    MetricCard, Sidebar, GraphWidget, ProcessTable, TimelineWidget, ReportCard,
-)
 from silentguard.ui.cache import ChartCache
+from silentguard.ui.components import (
+    GraphWidget,
+    MetricCard,
+    ProcessTable,
+    ReportCard,
+    Sidebar,
+    TimelineWidget,
+)
+from silentguard.ui.native_window import apply_native_title_bar_theme
+from silentguard.ui.theme import CARD_GAP, PAGE_PADDING, get_palette, get_stylesheet
 
 
 class OverviewPage(QWidget):
-    """Genel page — status metric cards + insights."""
-
-    def __init__(self, parent=None):
+    def __init__(self, theme: str = "light", parent=None):
         super().__init__(parent)
+        self._theme = theme
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(CARD_GAP)
+        layout.setSpacing(16)
 
-        row = QHBoxLayout()
-        row.setSpacing(CARD_GAP)
-        self._m_cpu = MetricCard("İşlemci")
-        self._m_ram = MetricCard("Bellek")
-        self._m_disk = MetricCard("Disk")
-        self._m_bat = MetricCard("Pil")
-        for m in (self._m_cpu, self._m_ram, self._m_disk, self._m_bat):
-            row.addWidget(m)
-        layout.addLayout(row)
+        header = QHBoxLayout()
+        title = QLabel("Sistem Özeti")
+        title.setObjectName("pageTitle")
+        header.addWidget(title)
+        header.addStretch()
+        period = QLabel("Son 1 saat")
+        period.setObjectName("cardHint")
+        header.addWidget(period)
+        layout.addLayout(header)
 
-        label = QLabel("Yorumlar")
-        label.setObjectName("sectionLabel")
-        layout.addWidget(label)
+        metrics = QGridLayout()
+        metrics.setHorizontalSpacing(12)
+        metrics.setVerticalSpacing(12)
+        self._m_cpu = MetricCard("CPU", theme)
+        self._m_ram = MetricCard("RAM", theme)
+        self._m_disk = MetricCard("Disk", theme)
+        self._m_net = MetricCard("Ağ", theme)
+        self._m_bat = MetricCard("Pil", theme)
+        self._m_uptime = MetricCard("Süre", theme)
+        cards = [
+            self._m_cpu, self._m_ram, self._m_disk,
+            self._m_net, self._m_bat, self._m_uptime,
+        ]
+        for index, card in enumerate(cards):
+            metrics.addWidget(card, index // 3, index % 3)
+        layout.addLayout(metrics)
 
-        self._insights = QLabel("Henüz veri yok.")
-        self._insights.setObjectName("detail")
-        self._insights.setWordWrap(True)
-        layout.addWidget(self._insights)
+        section = QLabel("En Çok Kaynak Kullanan Uygulamalar")
+        section.setObjectName("sectionHeader")
+        layout.addWidget(section)
+
+        self._processes = QTableWidget(0, 3)
+        self._processes.setHorizontalHeaderLabels(["Uygulama", "CPU %", "RAM %"])
+        self._processes.verticalHeader().setVisible(False)
+        self._processes.setShowGrid(False)
+        self._processes.setSelectionMode(QTableWidget.NoSelection)
+        header_view = self._processes.horizontalHeader()
+        header_view.setSectionResizeMode(0, QHeaderView.Stretch)
+        header_view.setSectionResizeMode(1, QHeaderView.Fixed)
+        header_view.setSectionResizeMode(2, QHeaderView.Fixed)
+        self._processes.setColumnWidth(1, 110)
+        self._processes.setColumnWidth(2, 110)
+        self._processes.setMaximumHeight(190)
+        layout.addWidget(self._processes)
         layout.addStretch()
 
     def update_metrics(self, record: dict) -> None:
-        cpu = record.get("cpu_percent", 0)
-        ram = record.get("ram_percent", 0)
-        bat = record.get("battery_percent")
-        disk_free = record.get("disk_free_percent", 100)
+        cpu = float(record.get("cpu_percent", 0) or 0)
+        ram = float(record.get("ram_percent", 0) or 0)
+        disk = float(record.get("disk_free_percent", 100) or 0)
+        battery = record.get("battery_percent")
+        network = (
+            float(record.get("net_sent_speed", 0) or 0)
+            + float(record.get("net_recv_speed", 0) or 0)
+        ) / 1024
 
-        s, c = MetricCard.classify(cpu, 70, 90)
-        self._m_cpu.update(s, f"%{cpu:.0f}", c)
-        s, c = MetricCard.classify(ram, 75, 90)
-        self._m_ram.update(s, f"%{ram:.0f}", c)
-        s, c = MetricCard.classify(disk_free, 20, 10, lower=True)
-        self._m_disk.update(s, f"%{disk_free:.0f} boş", c)
-        if bat is not None:
-            s, c = MetricCard.classify(bat, 30, 20, lower=True)
-            self._m_bat.update(s, f"%{bat:.0f}", c)
+        status, state = MetricCard.classify(cpu, 70, 90)
+        self._m_cpu.update(status, f"%{cpu:.0f}", state)
+        status, state = MetricCard.classify(ram, 75, 90)
+        self._m_ram.update(status, f"%{ram:.0f}", state)
+        status, state = MetricCard.classify(disk, 20, 10, lower=True)
+        self._m_disk.update(status, f"%{disk:.0f}", state)
+        self._m_net.update("Sakin" if network < 100 else "Aktif", f"{network:.1f} KB/s", "metricCardOk")
+        if battery is None:
+            self._m_bat.update("Hazırlanıyor", "—", "metricCardOk")
         else:
-            self._m_bat.update("Yok", "", "metricCardOk")
+            status, state = MetricCard.classify(float(battery), 30, 15, lower=True)
+            self._m_bat.update(status, f"%{float(battery):.0f}", state)
+        try:
+            uptime = max(0, int(time.time() - psutil.boot_time()))
+            days, remainder = divmod(uptime, 86400)
+            hours = remainder // 3600
+            value = f"{days} gün {hours} saat"
+        except (OSError, PermissionError):
+            value = "Bilinmiyor"
+        self._m_uptime.update("Çalışma süresi", value, "metricCardOk")
+
+    def update_processes(self, procs: list) -> None:
+        procs = procs[:5]
+        self._processes.setRowCount(len(procs))
+        for row, proc in enumerate(procs):
+            self._processes.setItem(row, 0, QTableWidgetItem(str(proc.get("name", "Bilinmeyen"))))
+            cpu = QTableWidgetItem(f"%{float(proc.get('cpu_percent', 0) or 0):.1f}")
+            ram = QTableWidgetItem(f"%{float(proc.get('ram_percent', 0) or 0):.1f}")
+            cpu.setTextAlignment(Qt.AlignCenter)
+            ram.setTextAlignment(Qt.AlignCenter)
+            self._processes.setItem(row, 1, cpu)
+            self._processes.setItem(row, 2, ram)
+            self._processes.setRowHeight(row, 35)
 
     def update_insights(self, insights: List[str]) -> None:
-        if insights:
-            self._insights.setText("\n".join(f"• {i}" for i in insights))
-        else:
-            self._insights.setText("• Her şey normal görünüyor.")
+        pass
+
+
+class _StatCard(QFrame):
+    def __init__(self, label: str):
+        super().__init__()
+        self.setObjectName("statCard")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(4)
+        title = QLabel(label)
+        title.setObjectName("cardHint")
+        title.setAlignment(Qt.AlignCenter)
+        layout.addWidget(title)
+        self.value = QLabel("—")
+        self.value.setObjectName("cardValue")
+        self.value.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.value)
 
 
 class PerformancePage(QWidget):
-    """Performans page — large charts."""
+    METRICS = [
+        ("CPU", "cpu", "%", 100),
+        ("RAM", "ram", "%", 100),
+        ("Disk", "disk", "KB/s", 0),
+        ("Ağ", "net", "KB/s", 0),
+        ("Pil", "battery", "%", 100),
+    ]
 
     def __init__(self, cache: ChartCache, theme: str = "light", parent=None):
         super().__init__(parent)
         self._cache = cache
-        pal = get_palette(theme)
+        self._active = 0
+        palette = get_palette(theme)
+        colors = [
+            palette.GRAPH_CPU, palette.GRAPH_RAM, palette.GRAPH_DISK,
+            palette.GRAPH_NET, palette.GRAPH_BAT,
+        ]
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(CARD_GAP)
+        layout.setSpacing(14)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("Zaman Aralığı"))
+        header.addStretch()
+        period = QComboBox()
+        period.addItems(["Son 1 Saat", "Son 24 Saat", "Son 7 Gün"])
+        header.addWidget(period)
+        layout.addLayout(header)
 
-        row1 = QHBoxLayout()
-        row1.setSpacing(CARD_GAP)
-        self._cpu_graph = GraphWidget("İşlemci (Son 1 Saat)", pal.GRAPH_CPU, "%", 100)
-        self._ram_graph = GraphWidget("Bellek (Son 1 Saat)", pal.GRAPH_RAM, "%", 100)
-        row1.addWidget(self._cpu_graph)
-        row1.addWidget(self._ram_graph)
-        layout.addLayout(row1)
+        tabs = QFrame()
+        tabs.setObjectName("segmentBar")
+        tabs_layout = QHBoxLayout(tabs)
+        tabs_layout.setContentsMargins(4, 4, 4, 4)
+        tabs_layout.setSpacing(2)
+        group = QButtonGroup(tabs)
+        group.setExclusive(True)
+        for index, (label, _, _, _) in enumerate(self.METRICS):
+            button = QPushButton(label)
+            button.setObjectName("segmentBtn")
+            button.setCheckable(True)
+            button.setChecked(index == 0)
+            button.clicked.connect(lambda checked=False, i=index: self._select(i))
+            group.addButton(button, index)
+            tabs_layout.addWidget(button, 1)
+        layout.addWidget(tabs)
 
-        row2 = QHBoxLayout()
-        row2.setSpacing(CARD_GAP)
-        self._net_graph = GraphWidget("Ağ Hızı", pal.GRAPH_NET, "KB/s", 0)
-        self._disk_graph = GraphWidget("Disk Hızı", pal.GRAPH_DISK, "KB/s", 0)
-        row2.addWidget(self._net_graph)
-        row2.addWidget(self._disk_graph)
-        layout.addLayout(row2)
+        chart_panel = QFrame()
+        chart_panel.setObjectName("chartPanel")
+        chart_layout = QVBoxLayout(chart_panel)
+        chart_layout.setContentsMargins(16, 14, 16, 14)
+        self._charts = QStackedWidget()
+        for index, (label, _, unit, y_max) in enumerate(self.METRICS):
+            chart = GraphWidget(f"{label} Kullanımı ({unit})", colors[index], unit, y_max)
+            self._charts.addWidget(chart)
+        chart_layout.addWidget(self._charts)
+        layout.addWidget(chart_panel, 1)
 
-        self._bat_graph = GraphWidget("Pil (Son 24 Saat)", pal.GRAPH_BAT, "%", 100)
-        layout.addWidget(self._bat_graph)
+        stats = QHBoxLayout()
+        stats.setSpacing(12)
+        self._average = _StatCard("Ortalama")
+        self._maximum = _StatCard("Maksimum")
+        self._current = _StatCard("Şu An")
+        for card in (self._average, self._maximum, self._current):
+            stats.addWidget(card, 1)
+        layout.addLayout(stats)
+
+    def _select(self, index: int) -> None:
+        self._active = index
+        self._charts.setCurrentIndex(index)
+        self.refresh()
+
+    def _series(self, key: str) -> list:
+        values = self._cache.get_series(key)
+        if key in ("net", "disk"):
+            return [value / 1024 for value in values]
+        return values
 
     def refresh(self) -> None:
-        self._cpu_graph.update_data(self._cache.get_series("cpu"))
-        self._ram_graph.update_data(self._cache.get_series("ram"))
-        self._net_graph.update_data(
-            [v / 1024 for v in self._cache.get_series("net")]
-        )
-        self._disk_graph.update_data(
-            [v / 1024 for v in self._cache.get_series("disk")]
-        )
-        self._bat_graph.update_data(self._cache.get_series("battery"))
+        _, key, unit, _ = self.METRICS[self._active]
+        values = self._series(key)
+        chart = self._charts.currentWidget()
+        chart.update_data(values)
+        if not values:
+            for card in (self._average, self._maximum, self._current):
+                card.value.setText("—")
+            return
+        suffix = unit if unit != "%" else "%"
+        formatter = lambda value: f"%{value:.0f}" if suffix == "%" else f"{value:.1f} {suffix}"
+        self._average.value.setText(formatter(sum(values) / len(values)))
+        self._maximum.value.setText(formatter(max(values)))
+        self._current.value.setText(formatter(values[-1]))
 
 
 class ProcessesPage(QWidget):
-    """Süreçler page — process table with search."""
-
-    def __init__(self, parent=None):
+    def __init__(self, theme: str = "light", parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self._table = ProcessTable()
+        self._table = ProcessTable(theme)
         layout.addWidget(self._table)
 
     def update_procs(self, procs: list) -> None:
@@ -143,14 +268,11 @@ class ProcessesPage(QWidget):
 
 
 class HistoryPage(QWidget):
-    """Geçmiş page — timeline card list."""
-
-    def __init__(self, parent=None):
+    def __init__(self, theme: str = "light", parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self._timeline = TimelineWidget()
+        self._timeline = TimelineWidget(theme)
         layout.addWidget(self._timeline)
 
     def update_events(self, events: list) -> None:
@@ -158,52 +280,49 @@ class HistoryPage(QWidget):
 
 
 class ReportsPage(QWidget):
-    """Raporlar page — generate and list reports."""
-
-    def __init__(self, db, parent=None):
+    def __init__(self, db, theme: str = "light", parent=None):
         super().__init__(parent)
         self._db = db
+        self._theme = theme
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(CARD_GAP)
+        layout.setSpacing(14)
 
-        title = QLabel("Rapor Oluştur")
+        header = QHBoxLayout()
+        title = QLabel("Raporlar")
         title.setObjectName("pageTitle")
-        layout.addWidget(title)
+        header.addWidget(title)
+        header.addStretch()
+        create = QPushButton("Yeni Rapor Oluştur")
+        create.setObjectName("primaryBtn")
+        create.clicked.connect(self._generate)
+        header.addWidget(create)
+        layout.addLayout(header)
 
-        desc = QLabel("Günlük sistem raporunu HTML formatında oluşturun.")
-        desc.setObjectName("cardHint")
-        desc.setWordWrap(True)
-        layout.addWidget(desc)
-
-        btn = QPushButton("HTML Rapor Oluştur")
-        btn.setObjectName("primaryBtn")
-        btn.clicked.connect(self._generate)
-        layout.addWidget(btn)
-
+        tabs = QFrame()
+        tabs.setObjectName("segmentBar")
+        tab_layout = QHBoxLayout(tabs)
+        tab_layout.setContentsMargins(4, 4, 4, 4)
+        for index, text in enumerate(("Günlük", "Haftalık", "Aylık")):
+            button = QPushButton(text)
+            button.setObjectName("segmentBtn")
+            button.setCheckable(True)
+            button.setChecked(index == 1)
+            tab_layout.addWidget(button, 1)
+        layout.addWidget(tabs)
         self._status = QLabel("")
         self._status.setObjectName("good")
         layout.addWidget(self._status)
 
-        self._list_label = QLabel("Oluşturulan Raporlar")
-        self._list_label.setObjectName("sectionLabel")
-        layout.addWidget(self._list_label)
-
-        from PySide6.QtWidgets import QScrollArea
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.NoFrame)
-        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-
-        scroll_content = QWidget()
-        self._reports_container = QVBoxLayout(scroll_content)
-        self._reports_container.setContentsMargins(0, 0, 0, 0)
-        self._reports_container.setSpacing(CARD_GAP)
-        self._reports_container.addStretch()
-        self._scroll.setWidget(scroll_content)
-        layout.addWidget(self._scroll, 1)
-
-        self._report_cards: list = []
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        container = QWidget()
+        self._items = QVBoxLayout(container)
+        self._items.setContentsMargins(0, 0, 0, 0)
+        self._items.setSpacing(9)
+        self._items.addStretch()
+        scroll.setWidget(container)
+        layout.addWidget(scroll, 1)
         self._refresh_list()
 
     def _generate(self) -> None:
@@ -212,41 +331,24 @@ class ReportsPage(QWidget):
             path = generate_html_report(self._db)
             self._status.setText(f"Rapor oluşturuldu: {Path(path).name}")
             self._refresh_list()
-        except Exception as e:
-            self._status.setText(f"Hata: {e}")
+        except Exception as exc:
+            self._status.setObjectName("critical")
+            self._status.setText(f"Hata: {exc}")
 
     def _refresh_list(self) -> None:
-        from PySide6.QtWidgets import QApplication
-        from silentguard.config import DATA_DIR
-
-        while self._reports_container.count() > 1:
-            item = self._reports_container.takeAt(0)
-            w = item.widget()
-            if w:
-                self._reports_container.removeWidget(w)
-                w.deleteLater()
-        self._report_cards.clear()
-
+        while self._items.count() > 1:
+            item = self._items.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
         report_dir = DATA_DIR / "reports"
-        if not report_dir.exists():
-            QApplication.processEvents()
-            return
-
-        reports = sorted(report_dir.glob("*.html"), reverse=True)
-        for rp in reports[:20]:
-            card = ReportCard(str(rp))
+        reports = sorted(report_dir.glob("*.html"), reverse=True) if report_dir.exists() else []
+        for index, report in enumerate(reports[:20]):
+            card = ReportCard(str(report), self._theme)
             card.download_clicked.connect(self._open_report)
-            card.delete_clicked.connect(self._delete_report)
-            self._reports_container.insertWidget(
-                self._reports_container.count() - 1, card
-            )
-            self._report_cards.append(card)
+            self._items.insertWidget(index, card)
 
-        self._scroll.update()
-        QApplication.processEvents()
-
-    def _open_report(self, path: str) -> None:
-        import subprocess, sys
+    @staticmethod
+    def _open_report(path: str) -> None:
         if sys.platform == "darwin":
             subprocess.Popen(["open", path])
         elif sys.platform == "win32":
@@ -254,112 +356,131 @@ class ReportsPage(QWidget):
         else:
             subprocess.Popen(["xdg-open", path])
 
-    def _delete_report(self, path: str) -> None:
-        from pathlib import Path as _P
-        try:
-            _P(path).unlink()
-            self._status.setText(f"Silindi: {_P(path).name}")
-            self._refresh_list()
-        except Exception as e:
-            self._status.setText(f"Silme hatası: {e}")
-
 
 class DiagnosticWindow(QWidget):
-    """Professional diagnostic interface with sidebar navigation."""
-
     closed = Signal()
-
     PAGES = [
         ("home", "Genel"),
         ("chart", "Performans"),
         ("cpu", "Süreçler"),
-        ("timeline", "Geçmiş"),
+        ("timeline", "Olay Geçmişi"),
         ("report", "Raporlar"),
+        ("gear", "Ayarlar"),
     ]
 
-    def __init__(self, service: MeasurementService, theme: str = "light"):
+    def __init__(
+        self,
+        service: MeasurementService,
+        theme: str = "light",
+        initial_page: int = 0,
+    ):
         super().__init__()
+        self.setObjectName("root")
         self.setWindowTitle("SilentGuard Tanılama")
-        self.setMinimumSize(960, 640)
+        self.setMinimumSize(900, 590)
+        self.resize(1040, 680)
         self._service = service
         self._theme = theme
         self._settings = load_settings()
         self._cache = ChartCache(max_points=720)
         self._baseline = service.get_baseline()
-        self._health_calc = HealthScore(service.get_database(), self._baseline)
         self._latest_record: Optional[dict] = None
-        self._latest_insights: list = []
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(PAGE_PADDING, PAGE_PADDING, PAGE_PADDING, PAGE_PADDING)
-        layout.setSpacing(PAGE_GAP)
-
-        # Sidebar
-        self._sidebar = Sidebar(self.PAGES, theme=theme)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self._sidebar = Sidebar(self.PAGES, theme)
         self._sidebar.page_changed.connect(self._on_page_changed)
         layout.addWidget(self._sidebar)
 
-        # Stacked pages
+        content = QWidget()
+        content.setObjectName("page")
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(PAGE_PADDING, PAGE_PADDING, PAGE_PADDING, PAGE_PADDING)
         self._stack = QStackedWidget()
-        layout.addWidget(self._stack, 1)
+        content_layout.addWidget(self._stack)
+        layout.addWidget(content, 1)
 
-        # Build all pages (lightweight except charts)
-        self._overview_page = OverviewPage()
-        self._perf_page = PerformancePage(self._cache, theme=theme)
-        self._proc_page = ProcessesPage()
-        self._history_page = HistoryPage()
-        self._reports_page = ReportsPage(service.get_database())
+        self._overview_page = OverviewPage(theme)
+        self._perf_page = PerformancePage(self._cache, theme)
+        self._proc_page = ProcessesPage(theme)
+        self._history_page = HistoryPage(theme)
+        self._reports_page = ReportsPage(service.get_database(), theme)
+        for page in (
+            self._overview_page,
+            self._perf_page,
+            self._proc_page,
+            self._history_page,
+            self._reports_page,
+        ):
+            self._stack.addWidget(page)
 
-        self._stack.addWidget(self._overview_page)   # 0
-        self._stack.addWidget(self._perf_page)       # 1
-        self._stack.addWidget(self._proc_page)       # 2
-        self._stack.addWidget(self._history_page)    # 3
-        self._stack.addWidget(self._reports_page)    # 4
-
-        # Enable full process scans
         service.set_advanced_mode(True)
         service.metric_ready.connect(self._on_metric)
-
-        # Timers
         self._chart_timer = QTimer(self)
         self._chart_timer.timeout.connect(self._refresh_charts)
         self._chart_timer.start(10000)
-
         self._timeline_timer = QTimer(self)
         self._timeline_timer.timeout.connect(self._refresh_timeline)
         self._timeline_timer.start(60000)
 
-        # Load latest data
         latest = service.get_database().get_latest(limit=1)
         if latest:
             self._latest_record = latest[0]
             self._cache.push(latest[0])
             self._update_all(latest[0])
+        self._refresh_timeline()
+        self.show_page(initial_page)
+
+    def show_page(self, index: int) -> None:
+        index = max(0, min(index, 4))
+        self._stack.setCurrentIndex(index)
+        if 0 <= index < len(self._sidebar._buttons):
+            self._sidebar._buttons[index].setChecked(True)
+        if index == 1:
             self._refresh_charts()
+        elif index == 3:
             self._refresh_timeline()
 
     @Slot(int)
     def _on_page_changed(self, index: int) -> None:
-        self._stack.setCurrentIndex(index)
-        if index == 1:  # Performans
-            self._refresh_charts()
-        elif index == 3:  # Geçmiş
-            self._refresh_timeline()
+        if index == 5:
+            from silentguard.ui.pages.settings import SettingsWindow
+            if getattr(self, "_settings_window", None) is None:
+                self._settings_window = SettingsWindow()
+                self._settings_window.theme_changed.connect(self._on_theme_changed)
+            self._settings_window.show()
+            self._settings_window.raise_()
+            self._settings_window.activateWindow()
+            return
+        self.show_page(index)
+
+    def _on_theme_changed(self, theme: str) -> None:
+        self._theme = theme
+        app = QApplication.instance()
+        if app:
+            app.setStyleSheet(get_stylesheet(theme))
+        apply_native_title_bar_theme(self, theme)
 
     @Slot(dict)
     def _on_metric(self, record: dict) -> None:
         self._latest_record = record
-        self._latest_insights = generate_insights(
-            record, self._baseline, self._settings
-        )
         self._cache.push(record)
         self._update_all(record)
 
     def _update_all(self, record: dict) -> None:
         self._overview_page.update_metrics(record)
-        self._overview_page.update_insights(self._latest_insights)
         procs = record.get("top_processes", [])
+        if not procs and record.get("top_process_name"):
+            procs = [{
+                "name": record.get("top_process_name"),
+                "cpu_percent": record.get("top_process_cpu", 0),
+                "ram_percent": record.get("top_process_ram", 0),
+            }]
+        self._overview_page.update_processes(procs)
         self._proc_page.update_procs(procs)
+        insights = generate_insights(record, self._baseline, self._settings)
+        self._overview_page.update_insights(insights)
 
     @Slot()
     def _refresh_charts(self) -> None:
@@ -368,11 +489,17 @@ class DiagnosticWindow(QWidget):
 
     @Slot()
     def _refresh_timeline(self) -> None:
-        events = self._service.get_database().get_events(limit=100)
-        self._history_page.update_events(events)
+        self._history_page.update_events(self._service.get_database().get_events(limit=100))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        apply_native_title_bar_theme(self, self._theme)
 
     def closeEvent(self, event) -> None:
-        self._service.metric_ready.disconnect(self._on_metric)
+        try:
+            self._service.metric_ready.disconnect(self._on_metric)
+        except RuntimeError:
+            pass
         self._service.set_advanced_mode(False)
         self._chart_timer.stop()
         self._timeline_timer.stop()

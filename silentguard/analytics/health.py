@@ -37,10 +37,10 @@ class HealthScore:
         for metric, state in states.items():
             if state == CRITICAL:
                 score -= alert_penalty * 2
-                reasons.append(f"{metric} kritik durumda")
+                reasons.append(f"{metric} kullanımı dikkat gerektiriyor")
             elif state == WARNING:
                 score -= alert_penalty
-                reasons.append(f"{metric} uyarı seviyesinde")
+                reasons.append(f"{metric} kullanımı yoğun")
 
         # 2. Penalize baseline deviations
         if not self._baseline.is_learning():
@@ -54,10 +54,10 @@ class HealthScore:
                 warn = self._settings.get("baseline_deviation_warn_percent", 40.0)
                 if abs(dev) >= crit:
                     score -= baseline_penalty * 2
-                    reasons.append(f"{metric} normalden çok sapmış")
+                    reasons.append(f"{metric} kullanımı alışılmış aralığın dışında")
                 elif abs(dev) >= warn:
                     score -= baseline_penalty
-                    reasons.append(f"{metric} normalden sapmış")
+                    reasons.append(f"{metric} kullanımı alışılmış aralıktan farklı")
 
         # 3. Penalize recent alerts (last 3 days)
         since = datetime.now() - timedelta(days=3)
@@ -66,13 +66,13 @@ class HealthScore:
             penalty = min(recent_alerts * 2, 15)
             score -= penalty
             if recent_alerts >= 5:
-                reasons.append(f"Son 3 günde {recent_alerts} performans problemi")
+                reasons.append(f"Son 3 günde {recent_alerts} dikkat bildirimi")
 
         # 4. Battery penalty
         bat = record.get("battery_percent")
         if bat is not None and bat < 20:
             score -= 5
-            reasons.append("Pil kritik seviyede")
+            reasons.append("Pil seviyesi dikkat gerektiriyor")
 
         score = max(0, min(MAX_SCORE, int(score)))
 
@@ -80,13 +80,13 @@ class HealthScore:
         if score >= 85:
             label = "Her şey yolunda."
         elif score >= 60:
-            label = "Bilgisayarınız iyi durumda, küçük iyileştirmeler yapılabilir."
+            label = "Bilgisayarınız dengeli çalışıyor; birkaç öneri bulunuyor."
         elif score >= 40:
-            label = "Bilgisayarınız biraz yorulmuş, bir mola iyi gelebilir."
+            label = "Bazı kaynaklar şu anda yoğun çalışıyor."
         else:
-            label = "Bilgisayarınız desteklemeye ihtiyaç duyuyor."
+            label = "Dikkat gerektiren kaynaklar bulunuyor."
 
         if not reasons:
-            reasons.append("Tüm sistemler normal aralıkta.")
+            reasons.append("Tüm kaynaklar dengeli aralıkta.")
 
         return {"score": score, "label": label, "reasons": reasons}

@@ -50,38 +50,38 @@ class DarkPalette:
 
 
 class LightPalette:
-    BG_BASE = "#f5f5f7"
+    BG_BASE = "#f7f8fa"
     BG_CARD = "#ffffff"
-    BG_CARD_HOVER = "#f0f0f2"
-    BG_ELEVATED = "#e5e5ea"
+    BG_CARD_HOVER = "#f4f7fb"
+    BG_ELEVATED = "#f1f4f8"
 
-    TEXT_PRIMARY = "#1d1d1f"
-    TEXT_SECONDARY = "#6e6e73"
-    TEXT_TERTIARY = "#86868b"
-    TEXT_DISABLED = "#c7c7cc"
+    TEXT_PRIMARY = "#20242c"
+    TEXT_SECONDARY = "#69707d"
+    TEXT_TERTIARY = "#8b929e"
+    TEXT_DISABLED = "#c4c9d1"
 
-    ACCENT = "#0071e3"
-    ACCENT_HOVER = "#0077ed"
+    ACCENT = "#2f80ed"
+    ACCENT_HOVER = "#1f70dc"
 
-    GOOD = "#059669"
-    WARN = "#d97706"
-    CRIT = "#dc2626"
+    GOOD = "#42c983"
+    WARN = "#ffb020"
+    CRIT = "#ff5a52"
     NEUTRAL = "#86868b"
 
-    BORDER = "#e5e5ea"
-    BORDER_HOVER = "#d2d2d7"
+    BORDER = "#e7eaf0"
+    BORDER_HOVER = "#d8dee8"
 
     # Graph colors
-    GRAPH_CPU = "#0071e3"
-    GRAPH_RAM = "#059669"
+    GRAPH_CPU = "#42c983"
+    GRAPH_RAM = "#ffb020"
     GRAPH_NET = "#7c3aed"
     GRAPH_DISK = "#d97706"
     GRAPH_BAT = "#0ea5e9"
 
     # Badge backgrounds (pastel for light)
-    BADGE_CRIT_BG = "#fee2e2"
-    BADGE_WARN_BG = "#fef3c7"
-    BADGE_GOOD_BG = "#d1fae5"
+    BADGE_CRIT_BG = "#fff0ef"
+    BADGE_WARN_BG = "#fff7e7"
+    BADGE_GOOD_BG = "#eaf9f1"
 
     SHADOW = QColor(0, 0, 0, 20)
 

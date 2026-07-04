@@ -185,7 +185,7 @@ class MeasurementService(QThread):
             self._timeline.record_alert(event)
             self.alert_ready.emit(event.message, event.severity)
             if event.new_state == NORMAL:
-                self._notif.warning("SilentGuard", event.message)
+                self._notif.info("SilentGuard", event.message)
             elif event.severity >= 2:
                 self._notif.critical("SilentGuard", event.message)
             else:
@@ -223,7 +223,7 @@ class MeasurementService(QThread):
         self._timeline.record_alert(event)
         self.alert_ready.emit(event.message, event.severity)
         if event.new_state == NORMAL:
-            self._notif.warning("SilentGuard", event.message)
+            self._notif.info("SilentGuard", event.message)
         elif event.severity >= 2:
             self._notif.critical("SilentGuard", event.message)
         else:

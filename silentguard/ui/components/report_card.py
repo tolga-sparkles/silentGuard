@@ -1,50 +1,54 @@
-"""ReportCard — card showing a generated report with download/delete actions."""
-from pathlib import Path
-from typing import Optional
+"""Single report list row."""
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QPushButton
+from datetime import datetime
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+
+from silentguard.ui.theme import get_icon, get_palette
 
 
 class ReportCard(QFrame):
-    """A single report item: name + date + actions."""
-
     download_clicked = Signal(str)
     delete_clicked = Signal(str)
 
-    def __init__(self, filepath: str, parent=None):
+    def __init__(self, filepath: str, theme: str = "light", parent=None):
         super().__init__(parent)
-        self.setObjectName("card")
+        self.setObjectName("reportCard")
         self._filepath = filepath
         path = Path(filepath)
-
+        palette = get_palette(theme)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(16)
+        layout.setContentsMargins(14, 12, 12, 12)
+        layout.setSpacing(12)
 
-        # Info column
-        col = QVBoxLayout()
-        col.setSpacing(4)
-        name_lbl = QLabel(path.stem)
-        name_lbl.setObjectName("cardStatus")
-        col.addWidget(name_lbl)
+        icon = QLabel()
+        icon.setFixedSize(22, 22)
+        icon.setPixmap(get_icon("report", 22, color=palette.ACCENT, theme=theme).pixmap(22, 22))
+        layout.addWidget(icon)
+        details = QVBoxLayout()
+        details.setSpacing(3)
+        name = QLabel(path.stem.replace("_", " "))
+        name.setObjectName("cardStatus")
+        details.addWidget(name)
         try:
-            size_kb = path.stat().st_size / 1024
-            size_text = f"{size_kb:.0f} KB • HTML"
-        except (FileNotFoundError, OSError):
-            size_text = "Silinmiş"
-        size_lbl = QLabel(size_text)
-        size_lbl.setObjectName("cardHint")
-        col.addWidget(size_lbl)
-        layout.addLayout(col, 1)
-
-        # Actions
-        dl_btn = QPushButton("Aç")
-        dl_btn.setObjectName("ghostBtn")
-        dl_btn.clicked.connect(lambda: self.download_clicked.emit(self._filepath))
-        layout.addWidget(dl_btn)
-
-        del_btn = QPushButton("Sil")
-        del_btn.setObjectName("ghostBtn")
-        del_btn.clicked.connect(lambda: self.delete_clicked.emit(self._filepath))
-        layout.addWidget(del_btn)
+            stamp = datetime.fromtimestamp(path.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
+            size = path.stat().st_size / (1024 * 1024)
+            metadata = f"Oluşturulma: {stamp}"
+            size_text = f"{size:.1f} MB"
+        except OSError:
+            metadata, size_text = "Dosya bulunamadı", "—"
+        meta = QLabel(metadata)
+        meta.setObjectName("cardHint")
+        details.addWidget(meta)
+        layout.addLayout(details, 1)
+        size_label = QLabel(size_text)
+        size_label.setObjectName("cardHint")
+        layout.addWidget(size_label)
+        open_button = QPushButton()
+        open_button.setObjectName("iconBtn")
+        open_button.setToolTip("Raporu aç")
+        open_button.setIcon(get_icon("report", 18, color=palette.ACCENT, theme=theme))
+        open_button.clicked.connect(lambda: self.download_clicked.emit(self._filepath))
+        layout.addWidget(open_button)

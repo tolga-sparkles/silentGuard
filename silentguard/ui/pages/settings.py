@@ -6,15 +6,18 @@ Theme change triggers live refresh of the entire app.
 from typing import Optional
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QStackedWidget, QCheckBox, QComboBox, QSlider, QSpinBox,
     QFrame,
 )
 from PySide6.QtCore import Qt, Signal
 
 from silentguard.config import load_settings, save_settings
+from silentguard.config.settings import DEFAULTS
+from silentguard.platform.startup import is_startup_enabled, set_startup_enabled
+from silentguard.ui.native_window import apply_native_title_bar_theme
 from silentguard.ui.theme import (
-    PAGE_PADDING, PAGE_GAP, CARD_GAP, SM, MD, LG,
+    PAGE_PADDING, PAGE_GAP, CARD_GAP, SM, MD, LG, get_stylesheet,
 )
 from silentguard.ui.components import Sidebar
 
@@ -28,9 +31,9 @@ SETTINGS_PAGES = [
 ]
 
 NOTIF_LEVELS = [
-    ("info", "Bilgi"),
-    ("warning", "Uyarı"),
-    ("critical", "Kritik"),
+    ("info", "Tüm bildirimler"),
+    ("warning", "Önemli bildirimler"),
+    ("critical", "Yalnızca acil bildirimler"),
     ("off", "Kapalı"),
 ]
 
@@ -72,16 +75,25 @@ class _GeneralPage(QWidget):
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
+        self._startup_initial = is_startup_enabled()
         self._startup_chk = QCheckBox("Sistemle başlat")
-        self._startup_chk.setChecked(settings.get("run_at_startup", False))
+        self._startup_chk.setChecked(self._startup_initial)
         row = _SettingRow("Bilgisayar açıldığında SilentGuard otomatik başlasın.")
         row.add_widget(self._startup_chk)
         layout.addWidget(row)
 
         layout.addStretch()
 
-    def save(self) -> dict:
-        self._settings["run_at_startup"] = self._startup_chk.isChecked()
+    def save(self) -> tuple[dict, str]:
+        requested = self._startup_chk.isChecked()
+        if requested != self._startup_initial:
+            ok, message = set_startup_enabled(requested)
+            if not ok:
+                self._startup_chk.setChecked(self._startup_initial)
+                self._settings["run_at_startup"] = self._startup_initial
+                return self._settings, message
+            self._startup_initial = requested
+        self._settings["run_at_startup"] = requested
         return self._settings
 
 
@@ -167,9 +179,16 @@ class _PerformancePage(QWidget):
         layout.setContentsMargins(PAGE_PADDING, 0, 0, 0)
         layout.setSpacing(CARD_GAP)
 
+        header = QHBoxLayout()
         title = QLabel("Performans Eşik Değerleri")
         title.setObjectName("pageTitle")
-        layout.addWidget(title)
+        header.addWidget(title)
+        header.addStretch()
+        reset_btn = QPushButton("Varsayılanlara Döndür")
+        reset_btn.setObjectName("ghostBtn")
+        reset_btn.clicked.connect(self._restore_defaults)
+        header.addWidget(reset_btn)
+        layout.addLayout(header)
 
         self._sliders: dict = {}
         self._slider_labels: dict = {}
@@ -203,6 +222,10 @@ class _PerformancePage(QWidget):
             layout.addWidget(row)
 
         layout.addStretch()
+
+    def _restore_defaults(self) -> None:
+        for key, slider in self._sliders.items():
+            slider.setValue(int(DEFAULTS[key]))
 
     def save(self) -> dict:
         for key, slider in self._sliders.items():
@@ -291,8 +314,24 @@ class SettingsWindow(QWidget):
         self._stack.setCurrentIndex(index)
 
     def _save(self) -> None:
+        messages = []
         for page in self._pages:
-            self._settings = page.save()
+            result = page.save()
+            if isinstance(result, tuple):
+                self._settings, message = result
+                if message:
+                    messages.append(message)
+            else:
+                self._settings = result
         save_settings(self._settings)
-        self._status.setText("Ayarlar kaydedildi.")
-        self.theme_changed.emit(self._settings.get("theme", "light"))
+        self._status.setText(messages[0] if messages else "Ayarlar kaydedildi.")
+        theme = self._settings.get("theme", "light")
+        app = QApplication.instance()
+        if app:
+            app.setStyleSheet(get_stylesheet(theme))
+        self.theme_changed.emit(theme)
+        apply_native_title_bar_theme(self, theme)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        apply_native_title_bar_theme(self, self._settings.get("theme", "light"))

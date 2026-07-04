@@ -7,10 +7,10 @@ FONT_FAMILY = '"SF Pro Display", "Segoe UI", "Helvetica Neue", "Inter", sans-ser
 FONT_FAMILY_MONO = '"SF Mono", "Menlo", "Consolas", monospace'
 
 # Font size scale (only these 4)
-SIZE_HERO = 28       # hero status title
+SIZE_HERO = 24       # hero status title
 SIZE_TITLE = 20      # page/section titles
-SIZE_BODY = 16       # body text, subtitles
-SIZE_CAPTION = 13    # labels, hints, captions
+SIZE_BODY = 14       # body text, subtitles
+SIZE_CAPTION = 12    # labels, hints, captions
 
 # Font weights
 WEIGHT_REGULAR = 400
