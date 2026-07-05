@@ -53,6 +53,11 @@ class ChartCache:
             data = data[-max_points:]
         return data
 
+    def get_time_span(self) -> Optional[tuple[float, float]]:
+        if not self._timestamps:
+            return None
+        return float(self._timestamps[0]), float(self._timestamps[-1])
+
     def is_empty(self) -> bool:
         return len(self._timestamps) == 0
 

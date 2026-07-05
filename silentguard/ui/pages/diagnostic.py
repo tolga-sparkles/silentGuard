@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
@@ -20,10 +21,11 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
+        QTableWidget,
+        QTableWidgetItem,
+        QVBoxLayout,
+        QSizePolicy,
+        QWidget,
 )
 
 from silentguard.analytics import generate_insights
@@ -93,9 +95,8 @@ class OverviewPage(QWidget):
         header_view.setSectionResizeMode(2, QHeaderView.Fixed)
         self._processes.setColumnWidth(1, 110)
         self._processes.setColumnWidth(2, 110)
-        self._processes.setMaximumHeight(190)
-        layout.addWidget(self._processes)
-        layout.addStretch()
+        self._processes.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        layout.addWidget(self._processes, 1)
 
     def update_metrics(self, record: dict) -> None:
         cpu = float(record.get("cpu_percent", 0) or 0)
@@ -163,6 +164,11 @@ class _StatCard(QFrame):
 
 
 class PerformancePage(QWidget):
+    PERIODS = [
+        ("Son 1 Saat", 3600),
+        ("Son 24 Saat", 86400),
+        ("Son 7 Gün", 604800),
+    ]
     METRICS = [
         ("CPU", "cpu", "%", 100),
         ("RAM", "ram", "%", 100),
@@ -171,10 +177,12 @@ class PerformancePage(QWidget):
         ("Pil", "battery", "%", 100),
     ]
 
-    def __init__(self, cache: ChartCache, theme: str = "light", parent=None):
+    def __init__(self, cache: ChartCache, theme: str = "light", parent=None, db=None):
         super().__init__(parent)
         self._cache = cache
+        self._db = db
         self._active = 0
+        self._period_index = 0
         palette = get_palette(theme)
         colors = [
             palette.GRAPH_CPU, palette.GRAPH_RAM, palette.GRAPH_DISK,
@@ -187,11 +195,15 @@ class PerformancePage(QWidget):
         header = QHBoxLayout()
         header.addWidget(QLabel("Zaman Aralığı"))
         header.addStretch()
-        period = QComboBox()
-        period.addItems(["Son 1 Saat", "Son 24 Saat", "Son 7 Gün"])
-        polish_combo_box(period, 150)
-        header.addWidget(period)
+        self._period = QComboBox()
+        self._period.addItems([label for label, _ in self.PERIODS])
+        polish_combo_box(self._period, 150)
+        self._period.currentIndexChanged.connect(self._select_period)
+        header.addWidget(self._period)
         layout.addLayout(header)
+        self._coverage = QLabel("")
+        self._coverage.setObjectName("cardHint")
+        layout.addWidget(self._coverage)
 
         tabs = QFrame()
         tabs.setObjectName("segmentBar")
@@ -235,21 +247,119 @@ class PerformancePage(QWidget):
         self._charts.setCurrentIndex(index)
         self.refresh()
 
+    def _select_period(self, index: int) -> None:
+        self._period_index = max(0, min(index, len(self.PERIODS) - 1))
+        self.refresh()
+
     def _series(self, key: str) -> list:
-        values = self._cache.get_series(key)
+        if self._period_index == 0 or self._db is None:
+            values = self._cache.get_series(key)
+            span = self._cache.get_time_span()
+        else:
+            values, span = self._history_series(key, self.PERIODS[self._period_index][1])
+        self._update_coverage(values, span)
         if key in ("net", "disk"):
             return [value / 1024 for value in values]
         return values
+
+    def _history_series(self, key: str, seconds: int) -> tuple[list, Optional[tuple[float, float]]]:
+        end = datetime.now()
+        start = end - timedelta(seconds=seconds)
+        try:
+            rows = self._db.get_range(start, end)
+        except Exception:
+            return [], None
+        values = [self._record_value(row, key) for row in rows]
+        values = [value for value in values if value is not None]
+        timestamps = [
+            float(row["timestamp"]) for row in rows
+            if row.get("timestamp") is not None and self._record_value(row, key) is not None
+        ]
+        span = (timestamps[0], timestamps[-1]) if timestamps else None
+        return self._downsample(values, 720), span
+
+    def _update_coverage(self, values: list, span: Optional[tuple[float, float]]) -> None:
+        label, seconds = self.PERIODS[self._period_index]
+        if not values or span is None:
+            self._coverage.setText(f"{label} için henüz kayıt yok.")
+            return
+
+        available = max(0, span[1] - span[0])
+        if available < seconds * 0.8:
+            self._coverage.setText(
+                f"{self._period_noun(seconds)} görünüm için veri toplanıyor. "
+                f"Şu an {self._format_duration(available)} kayıt gösteriliyor."
+            )
+        else:
+            self._coverage.setText(f"{label} verisi gösteriliyor.")
+
+    @staticmethod
+    def _period_noun(seconds: int) -> str:
+        if seconds >= 604800:
+            return "7 günlük"
+        if seconds >= 86400:
+            return "24 saatlik"
+        return "1 saatlik"
+
+    @staticmethod
+    def _format_duration(seconds: float) -> str:
+        seconds = int(max(0, seconds))
+        if seconds < 60:
+            return "1 dakikadan az"
+        if seconds < 3600:
+            minutes = max(1, round(seconds / 60))
+            return f"{minutes} dakikalık"
+        if seconds < 86400:
+            hours = seconds // 3600
+            minutes = (seconds % 3600) // 60
+            if minutes:
+                return f"{hours} saat {minutes} dakikalık"
+            return f"{hours} saatlik"
+        days = seconds // 86400
+        hours = (seconds % 86400) // 3600
+        if hours:
+            return f"{days} gün {hours} saatlik"
+        return f"{days} günlük"
+
+    @staticmethod
+    def _record_value(record: dict, key: str) -> Optional[float]:
+        if key == "cpu":
+            value = record.get("cpu_percent")
+        elif key == "ram":
+            value = record.get("ram_percent")
+        elif key == "battery":
+            value = record.get("battery_percent")
+        elif key == "net":
+            value = (record.get("net_sent_speed") or 0) + (record.get("net_recv_speed") or 0)
+        elif key == "disk":
+            value = (record.get("disk_read_speed") or 0) + (record.get("disk_write_speed") or 0)
+        else:
+            value = None
+        return float(value) if value is not None else None
+
+    @staticmethod
+    def _downsample(values: list, max_points: int) -> list:
+        if len(values) <= max_points:
+            return values
+        bucket_size = len(values) / max_points
+        sampled = []
+        for index in range(max_points):
+            start = int(index * bucket_size)
+            end = int((index + 1) * bucket_size)
+            bucket = values[start:max(end, start + 1)]
+            sampled.append(sum(bucket) / len(bucket))
+        return sampled
 
     def refresh(self) -> None:
         _, key, unit, _ = self.METRICS[self._active]
         values = self._series(key)
         chart = self._charts.currentWidget()
-        chart.update_data(values)
         if not values:
+            chart.clear()
             for card in (self._average, self._maximum, self._current):
                 card.value.setText("—")
             return
+        chart.update_data(values)
         suffix = unit if unit != "%" else "%"
         formatter = lambda value: f"%{value:.0f}" if suffix == "%" else f"{value:.1f} {suffix}"
         self._average.value.setText(formatter(sum(values) / len(values)))
@@ -453,7 +563,7 @@ class DiagnosticWindow(QWidget):
         layout.addWidget(content, 1)
 
         self._overview_page = OverviewPage(theme)
-        self._perf_page = PerformancePage(self._cache, theme)
+        self._perf_page = PerformancePage(self._cache, theme, db=service.get_database())
         self._proc_page = ProcessesPage(theme)
         self._history_page = HistoryPage(theme)
         self._reports_page = ReportsPage(service.get_database(), theme)

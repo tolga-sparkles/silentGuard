@@ -1,7 +1,4 @@
-"""GraphWidget — chart widget using PyQtGraph.
-
-Supports zoom, tooltip, and smooth data updates.
-"""
+"""GraphWidget — read-only chart widget using PyQtGraph."""
 from typing import List, Optional
 
 import pyqtgraph as pg
@@ -15,7 +12,7 @@ pg.setConfigOption("useOpenGL", False)
 
 
 class GraphWidget(QWidget):
-    """A single chart showing one metric over time with zoom and tooltip."""
+    """A single read-only chart showing one metric over time."""
 
     def __init__(self, title: str, color: str = None,
                  unit: str = "%", y_max: float = 100, parent=None):
@@ -35,9 +32,13 @@ class GraphWidget(QWidget):
         layout.addWidget(self._title)
 
         self._plot = pg.PlotWidget()
-        self._plot.setMouseEnabled(True, True)
+        self._plot.setMouseEnabled(False, False)
         self._plot.setMenuEnabled(False)
         self._plot.hideButtons()
+        view_box = self._plot.getViewBox()
+        view_box.setMouseEnabled(x=False, y=False)
+        view_box.setMenuEnabled(False)
+        view_box.wheelEvent = lambda event: event.ignore()
         self._plot.showGrid(x=False, y=True, alpha=0.12)
         if y_max:
             self._plot.setYRange(0, y_max, padding=0.08)
@@ -48,9 +49,9 @@ class GraphWidget(QWidget):
         layout.addWidget(self._plot)
 
         self._curve = self._plot.plot(
-            pen=pg.mkPen(color=color, width=2),
+            pen=pg.mkPen(color=self._color, width=2),
             fillLevel=0,
-            brush=pg.mkBrush(color + "22"),
+            brush=pg.mkBrush(self._color + "22"),
         )
 
         self._tooltip = self._setup_tooltip()
